@@ -3,6 +3,7 @@ package com.example.bugtracker
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,28 +25,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import com.example.bugtracker.database.IssueEntity
+import com.example.bugtracker.database.IssuePriority
 import com.example.bugtracker.ui.theme.BugTrackerTheme
 import com.example.bugtracker.viewmodel.IssueViewModel
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var issueViewModel: IssueViewModel
+    private val issueViewModel: IssueViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        issueViewModel = ViewModelProvider(this)[IssueViewModel::class.java]
-
         setContent {
             BugTrackerTheme {
-                BugTrackerScreen(issueViewModel)
+                BugTrackerScreen(viewModel = issueViewModel)
             }
         }
     }
@@ -54,10 +50,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun BugTrackerScreen(viewModel: IssueViewModel) {
     val issues by viewModel.issues.collectAsState(initial = emptyList())
-
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var priority by remember { mutableStateOf("Medium") }
+    val draftState by viewModel.draftState.collectAsState()
 
     Surface(
         modifier = Modifier.fillMaxSize()
@@ -80,74 +73,48 @@ fun BugTrackerScreen(viewModel: IssueViewModel) {
             )
 
             OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
+                value = draftState.title,
+                onValueChange = viewModel::updateTitle,
                 label = { Text("Issue title") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
 
             OutlinedTextField(
-                value = description,
-                onValueChange = { description = it },
+                value = draftState.description,
+                onValueChange = viewModel::updateDescription,
                 label = { Text("Description") },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3
             )
 
-            Text(
-                text = "Priority",
-                style = MaterialTheme.typography.titleSmall
+            PrioritySelector(
+                selectedPriority = draftState.priority,
+                onPrioritySelected = viewModel::updatePriority
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { priority = "Low" },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Low")
-                }
-
-                OutlinedButton(
-                    onClick = { priority = "Medium" },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Medium")
-                }
-
-                OutlinedButton(
-                    onClick = { priority = "High" },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("High")
-                }
+            draftState.errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
-            Text(
-                text = "Selected priority: $priority",
-                style = MaterialTheme.typography.bodySmall
-            )
-
             Button(
-                onClick = {
-                    viewModel.draftTitle = title
-                    viewModel.draftDescription = description
-                    viewModel.draftPriority = priority
-                    viewModel.draftStatus = "Open"
-
-                    viewModel.createIssue()
-
-                    title = ""
-                    description = ""
-                    priority = "Medium"
-                },
-                enabled = title.isNotBlank() && description.isNotBlank(),
+                onClick = viewModel::createIssue,
+                enabled = draftState.title.isNotBlank() &&
+                        draftState.description.isNotBlank() &&
+                        !draftState.isSaving,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Create issue")
+                Text(
+                    text = if (draftState.isSaving) {
+                        "Saving..."
+                    } else {
+                        "Create issue"
+                    }
+                )
             }
 
             Text(
@@ -161,30 +128,103 @@ fun BugTrackerScreen(viewModel: IssueViewModel) {
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        items = issues,
-                        key = { issue -> issue.localId }
-                    ) { issue ->
-                        IssueCard(
-                            issue = issue,
-                            onDelete = {
-                                viewModel.deleteIssue(issue)
-                            }
-                        )
-                    }
-                }
+                IssueList(
+                    issues = issues,
+                    onDeleteIssue = viewModel::deleteIssue
+                )
             }
         }
     }
 }
 
 @Composable
-fun IssueCard(
+private fun PrioritySelector(
+    selectedPriority: IssuePriority,
+    onPrioritySelected: (IssuePriority) -> Unit
+) {
+    val priorities = listOf(
+        IssuePriority.LOW,
+        IssuePriority.MEDIUM,
+        IssuePriority.HIGH
+    )
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Priority",
+            style = MaterialTheme.typography.titleSmall
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            priorities.forEach { priority ->
+                PriorityButton(
+                    priority = priority,
+                    isSelected = priority == selectedPriority,
+                    onClick = { onPrioritySelected(priority) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Text(
+            text = "Selected priority: ${selectedPriority.displayName()}",
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun PriorityButton(
+    priority: IssuePriority,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (isSelected) {
+        Button(
+            onClick = onClick,
+            modifier = modifier
+        ) {
+            Text(priority.displayName())
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier
+        ) {
+            Text(priority.displayName())
+        }
+    }
+}
+
+@Composable
+private fun IssueList(
+    issues: List<IssueEntity>,
+    onDeleteIssue: (IssueEntity) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(
+            items = issues,
+            key = { issue -> issue.localId }
+        ) { issue ->
+            IssueCard(
+                issue = issue,
+                onDelete = { onDeleteIssue(issue) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun IssueCard(
     issue: IssueEntity,
     onDelete: () -> Unit
 ) {
@@ -206,17 +246,17 @@ fun IssueCard(
             )
 
             Text(
-                text = "Priority: ${issue.priority}",
+                text = "Priority: ${issue.priority.displayName()}",
                 style = MaterialTheme.typography.bodySmall
             )
 
             Text(
-                text = "Status: ${issue.status}",
+                text = "Status: ${formatEnumName(issue.status.name)}",
                 style = MaterialTheme.typography.bodySmall
             )
 
             Text(
-                text = "Sync state: ${issue.syncState}",
+                text = "Sync state: ${formatEnumName(issue.syncState.name)}",
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -227,4 +267,21 @@ fun IssueCard(
             }
         }
     }
+}
+
+private fun IssuePriority.displayName(): String {
+    return when (this) {
+        IssuePriority.LOW -> "Low"
+        IssuePriority.MEDIUM -> "Medium"
+        IssuePriority.HIGH -> "High"
+    }
+}
+
+private fun formatEnumName(value: String): String {
+    return value
+        .lowercase()
+        .split("_")
+        .joinToString(" ") { word ->
+            word.replaceFirstChar { character -> character.uppercase() }
+        }
 }

@@ -10,13 +10,13 @@ import retrofit2.http.Path
 
 interface IssueApiService {
 
+    @GET("issues")
+    suspend fun getIssues(): Response<List<IssueDto>>
+
     @POST("issues")
     suspend fun createIssue(
         @Body issue: IssueDto
     ): Response<IssueDto>
-
-    @GET("issues")
-    suspend fun getIssues(): Response<List<IssueDto>>
 
     @PUT("issues/{id}")
     suspend fun updateIssue(

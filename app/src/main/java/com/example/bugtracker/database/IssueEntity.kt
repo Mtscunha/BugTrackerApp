@@ -1,25 +1,34 @@
 package com.example.bugtracker.database
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "issues")
+@Entity(
+    tableName = "issues",
+    indices = [
+        Index(value = ["serverId"]),
+        Index(value = ["syncState"]),
+        Index(value = ["pendingAction"]),
+        Index(value = ["creationDate"])
+    ]
+)
 data class IssueEntity(
     @PrimaryKey(autoGenerate = true)
-    val localId: Long = 0,
+    val localId: Long = 0L,
 
     val serverId: Long? = null,
 
     val title: String,
     val description: String,
-    val priority: String,
-    val status: String,
-    val creationDate: Long,
+    val priority: IssuePriority = IssuePriority.MEDIUM,
+    val status: IssueStatus = IssueStatus.OPEN,
+    val creationDate: Long = System.currentTimeMillis(),
 
     val updatedAt: Long = System.currentTimeMillis(),
 
-    val syncState: String = SyncState.PENDING,
-    val pendingAction: String = PendingAction.CREATE,
+    val syncState: SyncState = SyncState.PENDING,
+    val pendingAction: PendingAction = PendingAction.CREATE,
 
     val retryCount: Int = 0,
     val lastSyncAttempt: Long? = null,
@@ -27,15 +36,28 @@ data class IssueEntity(
     val isDeleted: Boolean = false
 )
 
-object SyncState {
-    const val SYNCED = "SYNCED"
-    const val PENDING = "PENDING"
-    const val FAILED = "FAILED"
+enum class IssuePriority {
+    LOW,
+    MEDIUM,
+    HIGH
 }
 
-object PendingAction {
-    const val NONE = "NONE"
-    const val CREATE = "CREATE"
-    const val UPDATE = "UPDATE"
-    const val DELETE = "DELETE"
+enum class IssueStatus {
+    OPEN,
+    IN_PROGRESS,
+    RESOLVED,
+    CLOSED
+}
+
+enum class SyncState {
+    SYNCED,
+    PENDING,
+    FAILED
+}
+
+enum class PendingAction {
+    NONE,
+    CREATE,
+    UPDATE,
+    DELETE
 }

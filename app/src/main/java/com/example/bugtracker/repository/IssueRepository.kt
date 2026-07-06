@@ -1,6 +1,7 @@
 package com.example.bugtracker.repository
 
 import android.content.Context
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -9,6 +10,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.bugtracker.database.IssueDao
 import com.example.bugtracker.database.IssueEntity
+import com.example.bugtracker.database.IssuePriority
+import com.example.bugtracker.database.IssueStatus
 import com.example.bugtracker.database.PendingAction
 import com.example.bugtracker.database.SyncState
 import com.example.bugtracker.network.IssueApiService
@@ -27,15 +30,18 @@ class IssueRepository(
     suspend fun createIssue(
         title: String,
         description: String,
-        priority: String,
-        status: String
+        priority: IssuePriority,
+        status: IssueStatus
     ) {
+        val now = currentTime()
+
         val issue = IssueEntity(
             title = title,
             description = description,
             priority = priority,
             status = status,
-            creationDate = System.currentTimeMillis(),
+            creationDate = now,
+            updatedAt = now,
             syncState = SyncState.PENDING,
             pendingAction = PendingAction.CREATE
         )
@@ -54,7 +60,7 @@ class IssueRepository(
         val updatedIssue = issue.copy(
             syncState = SyncState.PENDING,
             pendingAction = action,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = currentTime()
         )
 
         issueDao.updateIssue(updatedIssue)
@@ -64,18 +70,26 @@ class IssueRepository(
     suspend fun deleteIssue(issue: IssueEntity) {
         if (issue.serverId == null) {
             issueDao.hardDeleteIssue(issue.localId)
-        } else {
-            issueDao.markForDelete(
-                localId = issue.localId,
-                now = System.currentTimeMillis()
-            )
-            enqueueSync()
+            return
         }
+
+        issueDao.markForDelete(
+            localId = issue.localId,
+            now = currentTime()
+        )
+
+        enqueueSync()
+    }
+
+    suspend fun syncAllIssues(): Boolean {
+        val pushSuccess = syncPendingIssues()
+        val pullSuccess = pullRemoteIssues()
+
+        return pushSuccess && pullSuccess
     }
 
     suspend fun syncPendingIssues(): Boolean {
-        val maxRetries = 5
-        val pendingIssues = issueDao.getIssuesPendingSync(maxRetries)
+        val pendingIssues = issueDao.getIssuesPendingSync(MAX_RETRIES)
 
         for (issue in pendingIssues) {
             try {
@@ -83,13 +97,20 @@ class IssueRepository(
                     PendingAction.CREATE -> syncCreate(issue)
                     PendingAction.UPDATE -> syncUpdate(issue)
                     PendingAction.DELETE -> syncDelete(issue)
-                    else -> Unit
+                    PendingAction.NONE -> Unit
                 }
             } catch (exception: Exception) {
+                Log.e(
+                    TAG,
+                    "Failed to sync issue. localId=${issue.localId}, action=${issue.pendingAction}",
+                    exception
+                )
+
                 issueDao.markSyncFailed(
                     localId = issue.localId,
-                    now = System.currentTimeMillis()
+                    now = currentTime()
                 )
+
                 return false
             }
         }
@@ -97,53 +118,109 @@ class IssueRepository(
         return true
     }
 
+    private suspend fun pullRemoteIssues(): Boolean {
+        return try {
+            val response = apiService.getIssues()
+
+            if (!response.isSuccessful) {
+                Log.e(TAG, "Remote pull failed. HTTP ${response.code()}")
+                return false
+            }
+
+            val remoteIssues = response.body().orEmpty()
+            val now = currentTime()
+
+            for (remoteIssue in remoteIssues) {
+                val serverId = remoteIssue.id ?: continue
+                val existingIssue = issueDao.getIssueByServerId(serverId)
+                val remoteEntity = remoteIssue.toEntity()
+
+                if (existingIssue == null) {
+                    issueDao.insertIssue(
+                        remoteEntity.copy(
+                            updatedAt = now,
+                            lastSyncAttempt = now,
+                            syncState = SyncState.SYNCED,
+                            pendingAction = PendingAction.NONE
+                        )
+                    )
+                } else if (existingIssue.pendingAction == PendingAction.NONE) {
+                    issueDao.updateIssue(
+                        existingIssue.copy(
+                            title = remoteEntity.title,
+                            description = remoteEntity.description,
+                            priority = remoteEntity.priority,
+                            status = remoteEntity.status,
+                            syncState = SyncState.SYNCED,
+                            pendingAction = PendingAction.NONE,
+                            retryCount = 0,
+                            lastSyncAttempt = now,
+                            updatedAt = now,
+                            isDeleted = false
+                        )
+                    )
+                }
+            }
+
+            true
+        } catch (exception: Exception) {
+            Log.e(TAG, "Network error while pulling remote issues.", exception)
+            false
+        }
+    }
+
     private suspend fun syncCreate(issue: IssueEntity) {
         val response = apiService.createIssue(issue.toDto())
 
-        if (response.isSuccessful) {
-            val createdIssue = response.body()
-
-            issueDao.markAsSynced(
-                localId = issue.localId,
-                serverId = createdIssue?.id,
-                now = System.currentTimeMillis()
-            )
-        } else {
-            throw Exception("Create sync failed: ${response.code()}")
+        if (!response.isSuccessful) {
+            throw IllegalStateException("Create sync failed. HTTP ${response.code()}")
         }
+
+        val createdIssue = response.body()
+            ?: throw IllegalStateException("Create sync failed. Empty response body.")
+
+        val serverId = createdIssue.id
+            ?: throw IllegalStateException("Create sync failed. Missing server ID.")
+
+        issueDao.markAsSynced(
+            localId = issue.localId,
+            serverId = serverId,
+            now = currentTime()
+        )
     }
 
     private suspend fun syncUpdate(issue: IssueEntity) {
         val serverId = issue.serverId
-            ?: throw Exception("Cannot update issue without serverId")
+            ?: throw IllegalStateException("Cannot update issue without serverId.")
 
         val response = apiService.updateIssue(
             id = serverId,
             issue = issue.toDto()
         )
 
-        if (response.isSuccessful) {
-            issueDao.markAsSynced(
-                localId = issue.localId,
-                serverId = serverId,
-                now = System.currentTimeMillis()
-            )
-        } else {
-            throw Exception("Update sync failed: ${response.code()}")
+        if (!response.isSuccessful) {
+            throw IllegalStateException("Update sync failed. HTTP ${response.code()}")
         }
+
+        issueDao.markAsSynced(
+            localId = issue.localId,
+            serverId = serverId,
+            now = currentTime()
+        )
     }
 
     private suspend fun syncDelete(issue: IssueEntity) {
         val serverId = issue.serverId
-            ?: throw Exception("Cannot delete issue without serverId")
+            ?: throw IllegalStateException("Cannot delete issue without serverId.")
 
         val response = apiService.deleteIssue(serverId)
 
-        if (response.isSuccessful) {
+        if (response.isSuccessful || response.code() == HTTP_NOT_FOUND) {
             issueDao.hardDeleteIssue(issue.localId)
-        } else {
-            throw Exception("Delete sync failed: ${response.code()}")
+            return
         }
+
+        throw IllegalStateException("Delete sync failed. HTTP ${response.code()}")
     }
 
     private fun enqueueSync() {
@@ -155,15 +232,25 @@ class IssueRepository(
             .setConstraints(constraints)
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
-                30,
+                INITIAL_BACKOFF_SECONDS,
                 TimeUnit.SECONDS
             )
             .build()
 
-        //WorkManager.getInstance(context).enqueueUniqueWork(
-        //    "bug_tracker_issue_sync",
-       //     ExistingWorkPolicy.KEEP,
-       //     syncRequest
-      //  )
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            SYNC_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            syncRequest
+        )
+    }
+
+    private fun currentTime(): Long = System.currentTimeMillis()
+
+    private companion object {
+        const val TAG = "IssueRepository"
+        const val MAX_RETRIES = 5
+        const val INITIAL_BACKOFF_SECONDS = 30L
+        const val HTTP_NOT_FOUND = 404
+        const val SYNC_WORK_NAME = "bug_tracker_issue_sync"
     }
 }

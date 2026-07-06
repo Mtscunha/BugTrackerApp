@@ -37,6 +37,15 @@ interface IssueDao {
     @Query(
         """
         SELECT * FROM issues
+        WHERE serverId = :serverId
+        LIMIT 1
+        """
+    )
+    suspend fun getIssueByServerId(serverId: Long): IssueEntity?
+
+    @Query(
+        """
+        SELECT * FROM issues
         WHERE pendingAction != 'NONE'
         AND syncState IN ('PENDING', 'FAILED')
         AND retryCount < :maxRetries
