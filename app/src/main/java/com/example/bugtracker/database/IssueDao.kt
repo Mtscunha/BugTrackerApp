@@ -20,7 +20,7 @@ interface IssueDao {
         """
         SELECT * FROM issues
         WHERE isDeleted = 0
-        ORDER BY creationDate DESC
+        ORDER BY creationDate 
         """
     )
     fun getAllIssues(): Flow<List<IssueEntity>>
