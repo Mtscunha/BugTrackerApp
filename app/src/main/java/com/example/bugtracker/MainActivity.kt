@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +57,7 @@ fun BugTrackerScreen(viewModel: IssueViewModel) {
 
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("Medium") }
 
     Surface(
         modifier = Modifier.fillMaxSize()
@@ -92,17 +95,54 @@ fun BugTrackerScreen(viewModel: IssueViewModel) {
                 minLines = 3
             )
 
+            Text(
+                text = "Priority",
+                style = MaterialTheme.typography.titleSmall
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { priority = "Low" },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Low")
+                }
+
+                OutlinedButton(
+                    onClick = { priority = "Medium" },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Medium")
+                }
+
+                OutlinedButton(
+                    onClick = { priority = "High" },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("High")
+                }
+            }
+
+            Text(
+                text = "Selected priority: $priority",
+                style = MaterialTheme.typography.bodySmall
+            )
+
             Button(
                 onClick = {
                     viewModel.draftTitle = title
                     viewModel.draftDescription = description
-                    viewModel.draftPriority = "High"
+                    viewModel.draftPriority = priority
                     viewModel.draftStatus = "Open"
 
                     viewModel.createIssue()
 
                     title = ""
                     description = ""
+                    priority = "Medium"
                 },
                 enabled = title.isNotBlank() && description.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
