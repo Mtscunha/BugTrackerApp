@@ -38,6 +38,7 @@ interface IssueDao {
         """
         SELECT * FROM issues
         WHERE pendingAction != 'NONE'
+        AND syncState IN ('PENDING', 'FAILED')
         AND retryCount < :maxRetries
         ORDER BY updatedAt ASC
         """
@@ -84,6 +85,8 @@ interface IssueDao {
         SET isDeleted = 1,
             syncState = 'PENDING',
             pendingAction = 'DELETE',
+            retryCount = 0,
+            lastSyncAttempt = :now,
             updatedAt = :now
         WHERE localId = :localId
         """
