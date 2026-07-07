@@ -7,14 +7,7 @@ import java.util.concurrent.TimeUnit
 
 object RetrofitClient {
 
-    /*
-     * For Android Emulator with a local backend, use:
-     * http://10.0.2.2:8080/api/
-     *
-     * For a real remote backend, replace this with your API URL:
-     * https://your-domain.com/api/
-     */
-    private const val BASE_URL = "http://10.0.2.2:8080/api/"
+    private const val BASE_URL = "https://6a4d3871e1cf82a4a17e39ed.mockapi.io/api/v1/"
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()

@@ -19,17 +19,20 @@ fun IssueEntity.toDto(): IssueDto {
 }
 
 fun IssueDto.toEntity(): IssueEntity {
+    val now = System.currentTimeMillis()
+
     return IssueEntity(
         serverId = id,
         title = title,
         description = description,
         priority = priority.toIssuePriority(),
         status = status.toIssueStatus(),
-        creationDate = creationDate,
+        creationDate = if (creationDate > 0L) creationDate else now,
+        updatedAt = now,
         syncState = SyncState.SYNCED,
         pendingAction = PendingAction.NONE,
         retryCount = 0,
-        lastSyncAttempt = System.currentTimeMillis(),
+        lastSyncAttempt = now,
         isDeleted = false
     )
 }

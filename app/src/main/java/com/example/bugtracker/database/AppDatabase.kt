@@ -25,9 +25,10 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: buildDatabase(context.applicationContext).also { database ->
-                    INSTANCE = database
-                }
+                INSTANCE
+                    ?: buildDatabase(context.applicationContext).also {
+                        INSTANCE = it
+                    }
             }
         }
 
@@ -112,6 +113,7 @@ class AppDatabaseConverters {
             ?.trim()
             ?.uppercase()
             ?.replace(" ", "_")
+            ?.replace("-", "_")
             ?: ""
     }
 }

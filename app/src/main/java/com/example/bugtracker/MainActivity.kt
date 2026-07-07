@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.bugtracker.database.IssueEntity
 import com.example.bugtracker.database.IssuePriority
+import com.example.bugtracker.database.SyncState
 import com.example.bugtracker.ui.theme.BugTrackerTheme
 import com.example.bugtracker.viewmodel.IssueViewModel
 
@@ -72,10 +73,18 @@ fun BugTrackerScreen(viewModel: IssueViewModel) {
                 style = MaterialTheme.typography.bodyMedium
             )
 
+            Text(
+                text = "Automatic synchronization enabled",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+
             OutlinedTextField(
                 value = draftState.title,
                 onValueChange = viewModel::updateTitle,
-                label = { Text("Issue title") },
+                label = {
+                    Text("Issue title")
+                },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -83,7 +92,9 @@ fun BugTrackerScreen(viewModel: IssueViewModel) {
             OutlinedTextField(
                 value = draftState.description,
                 onValueChange = viewModel::updateDescription,
-                label = { Text("Description") },
+                label = {
+                    Text("Description")
+                },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3
             )
@@ -130,7 +141,8 @@ fun BugTrackerScreen(viewModel: IssueViewModel) {
             } else {
                 IssueList(
                     issues = issues,
-                    onDeleteIssue = viewModel::deleteIssue
+                    onDeleteIssue = viewModel::deleteIssue,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -164,7 +176,9 @@ private fun PrioritySelector(
                 PriorityButton(
                     priority = priority,
                     isSelected = priority == selectedPriority,
-                    onClick = { onPrioritySelected(priority) },
+                    onClick = {
+                        onPrioritySelected(priority)
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -204,20 +218,25 @@ private fun PriorityButton(
 @Composable
 private fun IssueList(
     issues: List<IssueEntity>,
-    onDeleteIssue: (IssueEntity) -> Unit
+    onDeleteIssue: (IssueEntity) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(
             items = issues,
-            key = { issue -> issue.localId }
+            key = { issue ->
+                issue.localId
+            }
         ) { issue ->
             IssueCard(
                 issue = issue,
-                onDelete = { onDeleteIssue(issue) }
+                onDelete = {
+                    onDeleteIssue(issue)
+                }
             )
         }
     }
@@ -256,9 +275,26 @@ private fun IssueCard(
             )
 
             Text(
-                text = "Sync state: ${formatEnumName(issue.syncState.name)}",
-                style = MaterialTheme.typography.bodySmall
+                text = syncStateDescription(issue),
+                style = MaterialTheme.typography.bodySmall,
+                color = when (issue.syncState) {
+                    SyncState.SYNCED ->
+                        MaterialTheme.colorScheme.primary
+
+                    SyncState.PENDING ->
+                        MaterialTheme.colorScheme.secondary
+
+                    SyncState.FAILED ->
+                        MaterialTheme.colorScheme.error
+                }
             )
+
+            issue.serverId?.let { serverId ->
+                Text(
+                    text = "Server ID: $serverId",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
             TextButton(
                 onClick = onDelete
@@ -266,6 +302,19 @@ private fun IssueCard(
                 Text("Delete")
             }
         }
+    }
+}
+
+private fun syncStateDescription(issue: IssueEntity): String {
+    return when (issue.syncState) {
+        SyncState.SYNCED ->
+            "Sync state: Synced"
+
+        SyncState.PENDING ->
+            "Sync state: Pending — waiting for automatic synchronization"
+
+        SyncState.FAILED ->
+            "Sync state: Failed — retry attempt ${issue.retryCount} of 5"
     }
 }
 
@@ -282,6 +331,8 @@ private fun formatEnumName(value: String): String {
         .lowercase()
         .split("_")
         .joinToString(" ") { word ->
-            word.replaceFirstChar { character -> character.uppercase() }
+            word.replaceFirstChar { character ->
+                character.uppercase()
+            }
         }
 }

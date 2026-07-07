@@ -26,29 +26,52 @@ class SyncWorker(
             val syncSuccessful = repository.syncAllIssues()
 
             if (syncSuccessful) {
-                Log.d(TAG, "Issue sync completed successfully.")
+                Log.d(
+                    TAG,
+                    "Issue synchronization completed successfully."
+                )
+
                 Result.success()
             } else {
-                handleRetry("Issue sync failed.")
+                handleRetry(
+                    "Issue synchronization was not completed."
+                )
             }
         } catch (exception: Exception) {
-            Log.e(TAG, "Unexpected error during issue sync.", exception)
-            handleRetry("Issue sync failed because of an exception.")
+            Log.e(
+                TAG,
+                "Unexpected error during issue synchronization.",
+                exception
+            )
+
+            handleRetry(
+                "Issue synchronization failed because of an exception."
+            )
         }
     }
 
     private fun handleRetry(message: String): Result {
-        return if (runAttemptCount >= MAX_RETRIES) {
-            Log.e(TAG, "$message Maximum retry attempts reached.")
+        val currentAttempt = runAttemptCount + 1
+
+        return if (currentAttempt >= MAX_ATTEMPTS) {
+            Log.e(
+                TAG,
+                "$message Maximum attempts reached: $currentAttempt."
+            )
+
             Result.failure()
         } else {
-            Log.w(TAG, "$message Retrying. Attempt: $runAttemptCount")
+            Log.w(
+                TAG,
+                "$message Retrying. Attempt $currentAttempt of $MAX_ATTEMPTS."
+            )
+
             Result.retry()
         }
     }
 
     private companion object {
         const val TAG = "SyncWorker"
-        const val MAX_RETRIES = 5
+        const val MAX_ATTEMPTS = 5
     }
 }

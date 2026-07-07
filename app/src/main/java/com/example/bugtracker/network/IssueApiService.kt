@@ -27,5 +27,5 @@ interface IssueApiService {
     @DELETE("issues/{id}")
     suspend fun deleteIssue(
         @Path("id") id: Long
-    ): Response<Unit>
+    ): Response<IssueDto>
 }

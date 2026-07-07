@@ -1,6 +1,7 @@
 package com.example.bugtracker.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.bugtracker.database.AppDatabase
@@ -20,28 +21,39 @@ class IssueViewModel(
     application: Application
 ) : AndroidViewModel(application) {
 
-    private val database = AppDatabase.getDatabase(application)
+    private val database =
+        AppDatabase.getDatabase(application.applicationContext)
 
     private val repository = IssueRepository(
         issueDao = database.issueDao(),
         apiService = RetrofitClient.issueApiService,
-        context = application
+        context = application.applicationContext
     )
 
-    val issues: Flow<List<IssueEntity>> = repository.allIssues
+    val issues: Flow<List<IssueEntity>> =
+        repository.allIssues
 
-    private val _draftState = MutableStateFlow(IssueDraftState())
-    val draftState: StateFlow<IssueDraftState> = _draftState.asStateFlow()
+    private val _draftState =
+        MutableStateFlow(IssueDraftState())
+
+    val draftState: StateFlow<IssueDraftState> =
+        _draftState.asStateFlow()
 
     fun updateTitle(title: String) {
         _draftState.update { currentState ->
-            currentState.copy(title = title)
+            currentState.copy(
+                title = title,
+                errorMessage = null
+            )
         }
     }
 
     fun updateDescription(description: String) {
         _draftState.update { currentState ->
-            currentState.copy(description = description)
+            currentState.copy(
+                description = description,
+                errorMessage = null
+            )
         }
     }
 
@@ -62,9 +74,13 @@ class IssueViewModel(
         val title = currentDraft.title.trim()
         val description = currentDraft.description.trim()
 
-        if (title.isEmpty() || description.isEmpty()) {
+        if (title.isBlank() || description.isBlank()) {
             _draftState.update { currentState ->
-                currentState.copy(errorMessage = "Title and description are required.")
+                currentState.copy(
+                    isSaving = false,
+                    errorMessage =
+                        "Title and description are required."
+                )
             }
             return
         }
@@ -77,31 +93,68 @@ class IssueViewModel(
                 )
             }
 
-            repository.createIssue(
-                title = title,
-                description = description,
-                priority = currentDraft.priority,
-                status = currentDraft.status
-            )
+            try {
+                repository.createIssue(
+                    title = title,
+                    description = description,
+                    priority = currentDraft.priority,
+                    status = currentDraft.status
+                )
 
-            clearDraft()
+                clearDraft()
+            } catch (exception: Exception) {
+                Log.e(
+                    TAG,
+                    "Failed to create issue.",
+                    exception
+                )
+
+                _draftState.update { currentState ->
+                    currentState.copy(
+                        isSaving = false,
+                        errorMessage =
+                            exception.message
+                                ?: "Unable to save the issue."
+                    )
+                }
+            }
         }
     }
 
     fun updateIssue(issue: IssueEntity) {
         viewModelScope.launch {
-            repository.updateIssue(issue)
+            try {
+                repository.updateIssue(issue)
+            } catch (exception: Exception) {
+                Log.e(
+                    TAG,
+                    "Failed to update issue.",
+                    exception
+                )
+            }
         }
     }
 
     fun deleteIssue(issue: IssueEntity) {
         viewModelScope.launch {
-            repository.deleteIssue(issue)
+            try {
+                repository.deleteIssue(issue)
+            } catch (exception: Exception) {
+                Log.e(
+                    TAG,
+                    "Failed to delete issue.",
+                    exception
+                )
+            }
         }
     }
 
     fun clearDraft() {
         _draftState.value = IssueDraftState()
+    }
+
+    private companion object {
+        const val TAG = "IssueViewModel"
     }
 }
 
